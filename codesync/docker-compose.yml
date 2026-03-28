@@ -1,0 +1,49 @@
+version: '3.8'
+
+# docker-compose lets you run multiple containers together with one command.
+# Run everything locally with: docker-compose up
+# Stop with: docker-compose down
+
+services:
+
+  # ── Redis ───────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine          # Lightweight Alpine-based Redis image
+    container_name: codesync-redis
+    ports:
+      - "6379:6379"                # host:container — access Redis at localhost:6379
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - redis-data:/data           # Persist Redis data between container restarts
+
+  # ── Spring Boot App ──────────────────────────────────────────────────────────
+  app:
+    build:
+      context: .                   # Build the Dockerfile in the current directory
+      dockerfile: Dockerfile
+    container_name: codesync-app
+    ports:
+      - "8080:8080"
+    environment:
+      # Override application.properties values via environment variables.
+      # In ECS, these are set in the task definition instead.
+      REDIS_HOST: redis            # Docker service name resolves to the Redis container's IP
+      REDIS_PORT: 6379
+      JWT_SECRET: LocalDevSecretKeyThatShouldBeChangedInProduction123!
+      SPRING_PROFILES_ACTIVE: default
+    depends_on:
+      redis:
+        condition: service_healthy # Wait for Redis to be ready before starting the app
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
+volumes:
+  redis-data:
